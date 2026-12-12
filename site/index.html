@@ -1,0 +1,705 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Barnraise: build a project with a crew of Claude workers</title>
+<meta name="description" content="Barnraise is a Claude Code plugin. It plans one prompt as tasks with contracts between them, runs them in parallel in their own git worktrees, and merges only verified work into one branch for you to review.">
+<meta name="theme-color" content="#9e2b25">
+<link rel="canonical" href="https://saikirankalidindi.github.io/barnraise/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Barnraise: build a project with a crew of Claude workers">
+<meta property="og:description" content="A Claude Code plugin that plans your prompt as parallel tasks with contracts, runs them in git worktrees, and merges only verified work.">
+<meta property="og:url" content="https://saikirankalidindi.github.io/barnraise/">
+<meta property="og:image" content="https://saikirankalidindi.github.io/barnraise/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..900&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --red: #9e2b25;
+  --red-deep: #761e1a;
+  --cream: #f6ecdc;
+  --cream-dim: #e3cdb4;
+  --paper: #fbfaf8;
+  --ink: #241b18;
+  --muted: #6b605a;
+  --rule: #e4ddd5;
+  --code-bg: #2a201c;
+  --mark: #ffd8a8;
+  --sans: "Archivo", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --wrap: 1160px;
+  --gutter: clamp(20px, 5vw, 48px);
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 17px;
+  line-height: 1.6;
+  font-variation-settings: "wdth" 100;
+  text-rendering: optimizeLegibility;
+  overflow-x: clip;
+}
+img { display: block; max-width: 100%; }
+a { color: inherit; text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; border-radius: 2px; }
+.hero :focus-visible { outline-color: var(--cream); }
+code, pre, kbd { font-family: var(--mono); }
+p code, li code, td code {
+  font-size: 0.86em;
+  background: #f0ebe5;
+  padding: 0.08em 0.36em;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+.wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 var(--gutter); }
+.skip { position: absolute; left: -999px; top: 8px; background: var(--cream); color: var(--ink); padding: 8px 14px; z-index: 10; }
+.skip:focus { left: 8px; }
+code.on-red { background: rgba(0,0,0,0.15); color: inherit; }
+code.on-dark { background: #3a2c26; color: inherit; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- Hero (barn red, like the plugin's icon) ---------- */
+.hero {
+  background: var(--red);
+  color: var(--cream);
+  position: relative;
+  overflow: hidden;
+}
+.hero::before { /* faint board-and-batten siding */
+  content: "";
+  position: absolute; inset: 0;
+  background-image: repeating-linear-gradient(90deg, transparent 0 118px, rgba(0,0,0,0.07) 118px 122px);
+  pointer-events: none;
+}
+.hero > * { position: relative; }
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding-top: 22px; padding-bottom: 22px; }
+.brand { display: flex; align-items: center; gap: 12px; text-decoration: none; font-weight: 800; font-size: 20px; font-variation-settings: "wdth" 115; letter-spacing: -0.01em; }
+.brand img { width: 34px; height: 34px; border-radius: 7px; box-shadow: 0 0 0 1px rgba(246,236,220,0.35); }
+.brand small { font-weight: 500; font-size: 13px; color: var(--cream-dim); font-variation-settings: "wdth" 100; font-family: var(--mono); }
+.topnav { display: flex; gap: 26px; font-size: 15px; }
+.topnav a { text-decoration: none; color: var(--cream-dim); }
+.topnav a:hover { color: var(--cream); text-decoration: underline; }
+@media (max-width: 760px) { .topnav a:not(.gh) { display: none; } }
+
+.hero-copy { padding-top: clamp(40px, 8vw, 96px); max-width: 980px; }
+.hero h1 {
+  margin: 0;
+  font-weight: 850;
+  font-size: clamp(44px, 8.4vw, 104px);
+  line-height: 0.92;
+  letter-spacing: -0.035em;
+  font-variation-settings: "wdth" 118;
+  text-wrap: balance;
+}
+.hero .lede {
+  margin: 28px 0 0;
+  max-width: 40em;
+  font-size: clamp(18px, 1.9vw, 21px);
+  line-height: 1.55;
+  color: #f3e3cf;
+}
+.install { margin-top: 36px; display: flex; flex-wrap: wrap; align-items: stretch; gap: 14px; }
+.install > * { min-width: 0; }
+.shell {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+  background: var(--red-deep);
+  border: 1px solid rgba(246,236,220,0.22);
+  border-radius: 8px;
+}
+.shell pre {
+  margin: 0;
+  padding: 16px 76px 16px 18px;
+  overflow-x: auto;
+  font-family: var(--mono);
+  font-size: 14.5px;
+  line-height: 1.75;
+  color: var(--cream);
+}
+.shell .p { color: var(--cream-dim); user-select: none; }
+.copy {
+  position: absolute; top: 10px; right: 10px;
+  font: 500 12.5px var(--sans);
+  color: var(--cream);
+  background: transparent;
+  border: 1px solid rgba(246,236,220,0.4);
+  border-radius: 5px;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+.copy:hover { background: rgba(246,236,220,0.12); }
+.install-links { display: flex; flex-direction: column; justify-content: center; gap: 6px; font-size: 15px; color: var(--cream-dim); }
+.install-links a { color: var(--cream); }
+
+/* ---------- The run (hero figure) ---------- */
+.run { margin-top: clamp(48px, 7vw, 88px); padding-bottom: clamp(40px, 6vw, 72px); }
+.run-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 12px 24px; border-top: 1px solid rgba(246,236,220,0.3); padding-top: 18px; }
+.run-head h2 { margin: 0; font-size: 19px; font-weight: 700; font-variation-settings: "wdth" 110; }
+.run-head p { margin: 0; font-size: 15px; color: var(--cream-dim); max-width: 44em; }
+.replay {
+  font: 600 14px var(--sans);
+  color: var(--red);
+  background: var(--cream);
+  border: 0;
+  border-radius: 6px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+.replay:hover { background: #fff7ea; }
+.chart { margin: 26px 0 0; display: grid; grid-template-columns: minmax(150px, 230px) 1fr; column-gap: 20px; row-gap: 10px; align-items: center; }
+.row-label { font-size: 14.5px; line-height: 1.3; color: var(--cream); }
+.row-label b { font-family: var(--mono); font-weight: 500; margin-right: 8px; color: var(--cream-dim); }
+.track { position: relative; height: 30px; background: rgba(0,0,0,0.10); border-radius: 3px; }
+.beam {
+  position: absolute; top: 4px; bottom: 4px;
+  left: calc(var(--s) / 95 * 100%);
+  width: calc((var(--e) - var(--s)) / 95 * 100%);
+  background: var(--cream);
+  border-radius: 2px;
+  transform-origin: left center;
+  box-shadow: 0 2px 0 var(--red-deep);
+}
+.beam::after { /* joinery mark at the merge end */
+  content: ""; position: absolute; right: 5px; top: 50%; width: 8px; height: 8px;
+  margin-top: -4px; border: 2px solid var(--red); border-radius: 50%;
+}
+.publish {
+  position: absolute; top: -4px; bottom: -4px;
+  left: calc(32 / 95 * 100%);
+  width: 4px; margin-left: -2px;
+  background: var(--mark);
+  box-shadow: 0 0 0 2px var(--red-deep);
+}
+.axis { grid-column: 2; position: relative; height: 22px; font-family: var(--mono); font-size: 12px; color: var(--cream-dim); }
+.axis span { position: absolute; transform: translateX(-50%); left: calc(var(--t) / 95 * 100%); }
+.axis span:first-child { transform: none; }
+.notes { grid-column: 2; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 14px; }
+.note { font-size: 14.5px; line-height: 1.5; color: #f3e3cf; border-left: 4px solid var(--mark); padding-left: 12px; }
+.note strong { color: var(--cream); font-weight: 650; }
+.note:nth-child(2), .note:nth-child(3) { border-left-color: var(--cream-dim); }
+.js .chart.playing .beam { animation: raise 0.7s cubic-bezier(.2,.7,.2,1) both; animation-delay: calc(var(--s) * 32ms); }
+.js .chart.playing .publish { animation: mark 0.4s ease-out both; animation-delay: calc(32 * 32ms); }
+@keyframes raise { from { transform: scaleX(0); opacity: 0.4; } to { transform: scaleX(1); opacity: 1; } }
+@keyframes mark { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .js .chart.playing .beam, .js .chart.playing .publish { animation: none; }
+  .replay { display: none; }
+}
+@media (max-width: 760px) {
+  .chart { grid-template-columns: 1fr; row-gap: 4px; }
+  .track { margin-bottom: 10px; }
+  .axis, .notes { grid-column: 1; }
+  .notes { grid-template-columns: 1fr; }
+}
+
+/* ---------- Body sections ---------- */
+main section { padding: clamp(64px, 9vw, 112px) 0; border-top: 1px solid var(--rule); }
+main section:first-child { border-top: 0; }
+.sec-head { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px 48px; align-items: end; margin-bottom: clamp(32px, 5vw, 56px); }
+.sec-head h2 {
+  margin: 0;
+  font-size: clamp(32px, 4.4vw, 54px);
+  line-height: 1.0;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  font-variation-settings: "wdth" 112;
+  text-wrap: balance;
+}
+.sec-head p { margin: 0; color: var(--muted); font-size: 18px; max-width: 36em; }
+@media (max-width: 860px) { .sec-head { grid-template-columns: 1fr; } }
+
+/* Three commands */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border: 1px solid var(--ink); border-radius: 10px; overflow: hidden; }
+.steps li { padding: 26px 26px 30px; border-left: 1px solid var(--ink); display: flex; flex-direction: column; gap: 14px; }
+.steps li:first-child { border-left: 0; }
+.steps .n { font-weight: 800; font-size: 15px; color: var(--red); font-variation-settings: "wdth" 120; }
+.steps code.cmd { display: block; background: var(--code-bg); color: var(--cream); padding: 12px 14px; border-radius: 6px; font-size: 14px; white-space: pre-wrap; word-break: break-word; }
+.steps h3 { margin: 0; font-size: 21px; font-weight: 750; letter-spacing: -0.01em; font-variation-settings: "wdth" 108; }
+.steps p { margin: 0; color: var(--muted); font-size: 16px; }
+@media (max-width: 860px) {
+  .steps { grid-template-columns: 1fr; }
+  .steps li { border-left: 0; border-top: 1px solid var(--ink); }
+  .steps li:first-child { border-top: 0; }
+}
+
+/* Promises */
+.promises { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px 48px; margin: 0; }
+.promises div { border-top: 3px solid var(--ink); padding-top: 16px; }
+.promises dt { font-weight: 750; font-size: 19px; line-height: 1.3; font-variation-settings: "wdth" 106; margin-bottom: 8px; }
+.promises dd { margin: 0; color: var(--muted); font-size: 16px; }
+@media (max-width: 960px) { .promises { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .promises { grid-template-columns: 1fr; gap: 28px; } }
+
+/* Plan */
+.plan-grid { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 40px; align-items: start; }
+@media (max-width: 960px) { .plan-grid { grid-template-columns: 1fr; } }
+.table-scroll { overflow-x: auto; border: 1px solid var(--rule); border-radius: 8px; background: #fff; }
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font-weight: 650; font-size: 13.5px; color: var(--muted); background: #f6f2ee; }
+tr:last-child td { border-bottom: 0; }
+td.key { font-family: var(--mono); font-weight: 500; color: var(--red); white-space: nowrap; }
+td code { white-space: nowrap; }
+.caption { font-size: 14px; color: var(--muted); margin: 12px 2px 0; }
+.term {
+  background: var(--code-bg);
+  color: #eadccb;
+  border-radius: 8px;
+  padding: 18px 18px 20px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  overflow-x: auto;
+  margin: 0;
+  white-space: pre-wrap;
+}
+.term .err { color: #ffb4a3; }
+.term .dim { color: #a8978a; }
+.side h3 { margin: 0 0 12px; font-size: 20px; font-weight: 750; font-variation-settings: "wdth" 108; }
+.side ul { margin: 20px 0 0; padding-left: 1.1em; color: var(--muted); font-size: 16px; }
+.side li { margin-bottom: 6px; }
+
+/* Gate */
+.gate { list-style: none; counter-reset: g; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 56px; }
+.gate li { counter-increment: g; display: grid; grid-template-columns: 52px 1fr; gap: 6px 14px; padding: 20px 0; border-bottom: 1px solid var(--rule); }
+.gate li::before { content: counter(g); grid-row: span 2; font-weight: 850; font-size: 36px; line-height: 1; color: var(--red); font-variation-settings: "wdth" 120; }
+.gate b { font-weight: 700; font-size: 18px; font-variation-settings: "wdth" 104; }
+.gate span { color: var(--muted); font-size: 15.5px; }
+@media (max-width: 760px) { .gate { grid-template-columns: 1fr; } }
+.callout { margin-top: 36px; display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: center; background: #f4ece4; border-radius: 10px; padding: 22px 26px; }
+.callout .big { font-weight: 850; font-size: 46px; line-height: 1; color: var(--red); font-variation-settings: "wdth" 120; }
+.callout p { margin: 0; font-size: 16.5px; }
+
+/* Architecture */
+.arch { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+.node { border: 1.5px solid var(--ink); border-radius: 10px; padding: 20px 22px; background: #fff; position: relative; }
+.node h3 { margin: 0 0 6px; font-size: 18px; font-weight: 750; font-variation-settings: "wdth" 106; }
+.node .role { font-family: var(--mono); font-size: 12.5px; color: var(--red); margin: 0 0 10px; }
+.node p { margin: 0; font-size: 15.5px; color: var(--muted); }
+.node ul { margin: 10px 0 0; padding-left: 1.05em; font-size: 15px; color: var(--muted); }
+.node.server { grid-column: 2; grid-row: 1 / span 2; background: var(--ink); color: var(--cream); border-color: var(--ink); }
+.node.server p, .node.server ul { color: #d9cbbb; }
+.node.server .role { color: #ffb4a3; }
+.node.branch { grid-column: 1 / -1; background: var(--red); color: var(--cream); border-color: var(--red); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 24px; }
+.node.branch h3 { margin: 0; }
+.node.branch p { color: #f3e3cf; }
+.node.branch code { font-family: var(--mono); background: var(--red-deep); padding: 2px 8px; border-radius: 4px; }
+.flow { font-family: var(--mono); font-size: 12.5px; color: var(--muted); margin: 8px 0 0; }
+@media (max-width: 900px) {
+  .arch { grid-template-columns: 1fr; }
+  .node.server { grid-column: auto; grid-row: auto; }
+}
+
+/* Results */
+.result-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--ink); border-radius: 10px; overflow: hidden; margin-bottom: 28px; }
+.result-pair > div { padding: 26px 28px; }
+.result-pair > div + div { border-left: 1px solid var(--ink); }
+.result-pair h3 { margin: 0 0 14px; font-size: 17px; font-weight: 700; }
+.result-pair .time { font-weight: 850; font-size: clamp(48px, 7vw, 76px); line-height: 0.95; letter-spacing: -0.03em; font-variation-settings: "wdth" 115; }
+.result-pair .time small { font-size: 0.42em; letter-spacing: 0; margin-left: 4px; color: var(--muted); font-weight: 600; }
+.result-pair dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 18px; margin: 18px 0 0; font-size: 15.5px; }
+.result-pair dt { color: var(--muted); }
+.result-pair dd { margin: 0; }
+.result-pair .barn { background: #f4ece4; }
+.verdict { font-size: clamp(19px, 2vw, 23px); line-height: 1.45; max-width: 46em; margin: 0 0 48px; }
+.verdict strong { font-weight: 750; }
+@media (max-width: 700px) {
+  .result-pair { grid-template-columns: 1fr; }
+  .result-pair > div + div { border-left: 0; border-top: 1px solid var(--ink); }
+}
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Commands */
+.cmds td:first-child { white-space: nowrap; }
+.cmds td:first-child code { background: transparent; padding: 0; font-size: 14.5px; color: var(--red); }
+
+/* Limits */
+.limits { columns: 2; column-gap: 56px; margin: 0; padding: 0; list-style: none; }
+.limits li { break-inside: avoid; padding: 0 0 22px; }
+.limits b { display: block; font-weight: 700; font-size: 17.5px; margin-bottom: 4px; }
+.limits span { color: var(--muted); font-size: 16px; }
+@media (max-width: 760px) { .limits { columns: 1; } }
+
+/* Closing */
+.closing { background: var(--ink); color: var(--cream); padding: clamp(64px, 9vw, 112px) 0 40px; }
+.closing h2 { margin: 0 0 14px; font-size: clamp(36px, 5.4vw, 68px); line-height: 0.98; font-weight: 850; letter-spacing: -0.03em; font-variation-settings: "wdth" 116; max-width: 14em; }
+.closing p.req { color: #d9cbbb; margin: 0 0 30px; font-size: 17px; max-width: 40em; }
+.closing .shell { background: #3a2c26; border-color: rgba(246,236,220,0.18); display: inline-block; }
+.closing .shell pre { color: var(--cream); }
+.closing .docs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; margin-top: 56px; border-top: 1px solid rgba(246,236,220,0.2); padding-top: 28px; }
+.closing .docs a { display: block; text-decoration: none; }
+.closing .docs a b { display: block; font-weight: 700; font-size: 17px; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
+.closing .docs a:hover b { text-decoration-thickness: 2px; }
+.closing .docs a span { color: #b9a999; font-size: 15px; }
+@media (max-width: 860px) { .closing .docs { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 480px) { .closing .docs { grid-template-columns: 1fr; } }
+.foot { margin-top: 64px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; font-size: 14px; color: #a8978a; }
+.foot a { color: #d9cbbb; }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="hero">
+  <div class="wrap topbar">
+    <a class="brand" href="#top" id="top" aria-label="Barnraise home">
+      <img src="icon.png" alt="" width="34" height="34">
+      <span>Barnraise</span>
+      <small>v0.1.2</small>
+    </a>
+    <nav class="topnav" aria-label="Sections">
+      <a href="#how">How it works</a>
+      <a href="#results">Results</a>
+      <a href="#commands">Commands</a>
+      <a href="https://github.com/saikirankalidindi/barnraise/blob/main/docs/USER_GUIDE.md">User guide</a>
+      <a class="gh" href="https://github.com/saikirankalidindi/barnraise">GitHub</a>
+    </nav>
+  </div>
+
+  <div class="wrap hero-copy">
+    <h1>Raise a whole project with a crew of Claude workers.</h1>
+    <p class="lede">Barnraise is a Claude Code plugin. Describe what you want in one prompt. It plans the work as tasks with explicit contracts between them, runs the tasks in parallel, each in its own git worktree, and merges only the work that passes its checks into one branch for you to review.</p>
+    <div class="install">
+      <div class="shell" id="install">
+        <pre><span class="p">$ </span>claude plugin marketplace add saikirankalidindi/barnraise
+<span class="p">$ </span>claude plugin install barnraise@barnraise</pre>
+        <button class="copy" type="button" data-copy="claude plugin marketplace add saikirankalidindi/barnraise&#10;claude plugin install barnraise@barnraise" aria-label="Copy install commands">Copy</button>
+      </div>
+      <div class="install-links">
+        <span>Needs Claude Code, git and Python 3.10+.</span>
+        <span>No API keys. Nothing else to install.</span>
+        <a href="https://github.com/saikirankalidindi/barnraise">Read the source on GitHub</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap run">
+    <div class="run-head">
+      <div>
+        <h2>A real run, start to finish in 93 seconds</h2>
+        <p>The task-manager prompt from Barnraise's own evaluation: a FastAPI and SQLite API, a Typer CLI, a web page and end-to-end tests. Sonnet, three workers, Nov 6, 2026.</p>
+      </div>
+      <button class="replay" type="button" id="replay">Replay the run</button>
+    </div>
+
+    <figure class="chart playing" id="chart" aria-describedby="run-events">
+      <div class="row-label"><b>T0</b>Scaffold the project</div>
+      <div class="track"><div class="beam" style="--s:1.6;--e:19.5"></div></div>
+
+      <div class="row-label"><b>T1</b>Tasks API</div>
+      <div class="track"><div class="beam" style="--s:21.6;--e:57"></div><div class="publish" title="tasks-api contract published at 32.0 s"></div></div>
+
+      <div class="row-label"><b>T2</b>CLI client</div>
+      <div class="track"><div class="beam" style="--s:33.6;--e:70.5"></div></div>
+
+      <div class="row-label"><b>T3</b>Web page</div>
+      <div class="track"><div class="beam" style="--s:33.6;--e:58.7"></div></div>
+
+      <div class="row-label"><b>T4</b>Wire up, end-to-end tests</div>
+      <div class="track"><div class="beam" style="--s:73.1;--e:91.7"></div></div>
+
+      <div class="axis" aria-hidden="true">
+        <span style="--t:0">0 s</span><span style="--t:20">20</span><span style="--t:40">40</span><span style="--t:60">60</span><span style="--t:80">80</span>
+      </div>
+      <div class="notes">
+        <p class="note"><strong>32.0 s.</strong> T1 publishes the <code class="on-red">tasks-api</code> contract while it is still building the API.</p>
+        <p class="note"><strong>33.6 s.</strong> T2 and T3 start against that contract, 23 seconds before T1 is merged.</p>
+        <p class="note"><strong>93.3 s.</strong> All five tasks merged on their first attempt. A fresh checkout passes 19 tests.</p>
+      </div>
+      <figcaption class="sr" id="run-events">Timeline of the run. T0 runs from 1.6 to 19.5 seconds. T1 runs from 21.6 to 57.0 seconds and publishes its contract at 32.0 seconds. T2 runs from 33.6 to 70.5 seconds. T3 runs from 33.6 to 58.7 seconds. T4 runs from 73.1 to 91.7 seconds. The run finishes at 93.3 seconds.</figcaption>
+    </figure>
+  </div>
+</header>
+
+<main id="main">
+  <section id="how">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>Three commands, one approval</h2>
+        <p>Your Claude Code session becomes the coordinator. Nothing runs until you say so, and your own branch and working tree are never touched.</p>
+      </div>
+      <ol class="steps">
+        <li>
+          <span class="n">Step 1</span>
+          <code class="cmd">/barnraise:init</code>
+          <h3>Set up the repo</h3>
+          <p>Creates the <code>barnraise/integration</code> branch, records the checks that mean "green", and sets the agent limit (1 to 8, default 3) and an optional budget.</p>
+        </li>
+        <li>
+          <span class="n">Step 2</span>
+          <code class="cmd">/barnraise:plan A FastAPI task manager with SQLite, a Typer CLI client, and pytest tests</code>
+          <h3>Review the plan</h3>
+          <p>A planner reads your repo and proposes tasks, owned files, contracts and acceptance checks. You get the critical path and the estimated speedup, and you can edit <code>plan.yaml</code>.</p>
+        </li>
+        <li>
+          <span class="n">Step 3</span>
+          <code class="cmd">/barnraise:run</code>
+          <h3>Approve and run</h3>
+          <p>Workers start in parallel. Each finished task is verified and merged. When the run is done, you review <code>barnraise/integration</code> and merge it yourself.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>What it promises</h2>
+        <p>Barnraise splits the work and handles the collisions that make running parallel agents by hand painful.</p>
+      </div>
+      <dl class="promises">
+        <div><dt>Plans first, runs nothing until you approve</dt><dd>The plan is validated for cycles, missing contracts and overlapping files, then saved as an editable <code>.barnraise/plan.yaml</code>.</dd></div>
+        <div><dt>Parallel, without stepping on each other</dt><dd>Each worker gets its own worktree and branch. Hooks keep its writes inside its worktree and the files its task owns.</dd></div>
+        <div><dt>Dependents start on contracts, not completion</dt><dd>A task that only needs an interface starts the moment that contract is published, long before its producer finishes.</dd></div>
+        <div><dt>Merges only verified work</dt><dd>A task's own checks must pass, and its merge must not break any project check that passed before it.</dd></div>
+        <div><dt>Uses your own Claude Code</dt><dd>Workers are Claude Code subagents in your session, on whatever login you already use. No API keys.</dd></div>
+        <div><dt>Survives a crash</dt><dd>State lives in your repo. Run <code>/barnraise:run</code> again and it picks up where it stopped, keeping each task's branch.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>The plan is the product</h2>
+        <p>Plan quality decides everything downstream, so the plan is checked by code, shown to you, and editable before any worker starts.</p>
+      </div>
+      <div class="plan-grid">
+        <div>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th scope="col">Task</th><th scope="col">Title</th><th scope="col">After</th><th scope="col">Consumes</th><th scope="col">Owns</th></tr></thead>
+              <tbody>
+                <tr><td class="key">T0</td><td>Scaffold project and dependencies</td><td>none</td><td>none</td><td><code>pyproject.toml</code>, <code>uv.lock</code></td></tr>
+                <tr><td class="key">T1</td><td>Tasks API</td><td>T0</td><td>none</td><td><code>src/app/api/**</code></td></tr>
+                <tr><td class="key">T2</td><td>CLI client</td><td>T0</td><td><code>tasks-api</code> from T1</td><td><code>src/app/cli.py</code></td></tr>
+                <tr><td class="key">T3</td><td>Wire up and end-to-end tests</td><td>T1, T2</td><td>none</td><td><code>tests/test_e2e.py</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="caption">A shortened plan, as <code>/barnraise:plan</code> shows it. <b>After</b> waits for a merge. <b>Consumes</b> waits only for a published contract, which is where the parallelism comes from.</p>
+        </div>
+        <div class="side">
+          <h3>Edit it, and get told exactly what's wrong</h3>
+          <pre class="term"><span class="dim">/barnraise:plan --sync</span>
+<span class="err">plan.yaml line 48:</span> T3 depends on T7, which is not in the plan
+<span class="err">plan.yaml line 61:</span> T2 owns 'src/**' and T1 owns 'src/api/**'; they can run in parallel, so their owned paths must not overlap (or add an 'after' dependency between them)</pre>
+          <ul>
+            <li>A dependency cycle, or a contract with no producer or two</li>
+            <li>A task with no acceptance checks</li>
+            <li>Overlapping files between tasks that can run at the same time</li>
+            <li>A shared manifest or lockfile owned by anything but T0</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>Nothing merges unchecked</h2>
+        <p>When a worker says it's done, Barnraise checks its work in this order before it touches the integration branch.</p>
+      </div>
+      <ol class="gate">
+        <li><b>No uncommitted changes</b><span>The worktree must be clean.</span></li>
+        <li><b>Every promised contract is published</b><span>Other tasks may be waiting on it.</span></li>
+        <li><b>Only owned files changed</b><span>Plus small edits to shared manifests and lockfiles, such as adding a dependency.</span></li>
+        <li><b>Acceptance checks pass</b><span>The task's own commands, run in its worktree after the setup commands.</span></li>
+        <li><b>The merge is clean</b><span>On a conflict the merge is abandoned and the worker resolves it on its own branch.</span></li>
+        <li><b>No project check regresses</b><span>A check that passed before the merge must still pass after it, or the merge is undone.</span></li>
+      </ol>
+      <div class="callout">
+        <span class="big">3</span>
+        <p>A failing check goes back to the same worker, who still has the context to fix it. After three attempts the task is marked failed, its output is kept, and tasks that depend on it don't start. Once everything is merged, every project check must pass before the run counts as done.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>Deterministic at the core</h2>
+        <p>Decisions don't live in a prompt. A local server makes them, so the same state always produces the same next step, and your session just carries them out.</p>
+      </div>
+      <div class="arch">
+        <div class="node">
+          <p class="role">your session</p>
+          <h3>The driver</h3>
+          <p>Your Claude Code session asks the server what to do next and does exactly that: start workers with the briefs the server writes, wait, and report progress.</p>
+        </div>
+        <div class="node server">
+          <p class="role">local MCP server</p>
+          <h3>Owns every decision</h3>
+          <p>Python standard library only. Makes no network requests.</p>
+          <ul>
+            <li>Plan validation with line-accurate errors</li>
+            <li>A deterministic scheduler with the agent limit and budget cap</li>
+            <li>Versioned contracts and short typed messages</li>
+            <li>The integrator, which merges under a lock</li>
+            <li>State in <code class="on-dark">.barnraise/state.db</code> and an event log</li>
+          </ul>
+        </div>
+        <div class="node">
+          <p class="role">barnraise:worker</p>
+          <h3>Workers</h3>
+          <p>One subagent per task, in <code>.barnraise/worktrees/&lt;task&gt;</code> on its own <code>barnraise/&lt;task&gt;</code> branch, built from a written brief.</p>
+        </div>
+        <div class="node">
+          <p class="role">plugin hooks</p>
+          <h3>Guardrails</h3>
+          <p>Identify each worker and refuse its writes outside its files, any <code>cd</code> outside its worktree, and <code>git push</code>. They also pass on messages and keep a worker from stopping before it reports.</p>
+        </div>
+        <div class="node">
+          <p class="role">on disk</p>
+          <h3>State you can see</h3>
+          <p>An editable <code>plan.yaml</code> you can commit, and an append-only <code>events.jsonl</code> of every state change.</p>
+        </div>
+        <div class="node branch">
+          <h3>One branch to review</h3>
+          <p>Every verified task lands as one merge commit on <code>barnraise/integration</code>. You merge it when you're happy.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="results">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>Results, measured honestly</h2>
+        <p>From <a href="https://github.com/saikirankalidindi/barnraise/blob/main/docs/evaluation.md">the evaluation</a>, run against real Claude Code with Sonnet and verified in a fresh checkout.</p>
+      </div>
+
+      <div class="result-pair">
+        <div class="barn">
+          <h3>Barnraise, three workers</h3>
+          <div class="time">139<small>s</small></div>
+          <dl>
+            <dt>Phases</dt><dd>init 8 s, plan 29 s, run 102 s</dd>
+            <dt>Tasks</dt><dd>5 of 5 merged on the first attempt</dd>
+            <dt>Tests</dt><dd>19, passing in a fresh checkout</dd>
+          </dl>
+        </div>
+        <div>
+          <h3>One Claude Code session</h3>
+          <div class="time">54<small>s</small></div>
+          <dl>
+            <dt>Approach</dt><dd>Build it and make the tests pass</dd>
+            <dt>Cost</dt><dd>About an eighth of Barnraise's</dd>
+            <dt>Tests</dt><dd>12, passing in a fresh checkout</dd>
+          </dl>
+        </div>
+      </div>
+      <p class="verdict"><strong>On a project this small, a single agent wins.</strong> Barnraise's fixed costs (planning, worker start-up, checks on every task) only pay off on larger, wider projects. Its output was better tested and verified task by task. The larger-project measurement hasn't been run yet.</p>
+
+      <div class="table-scroll">
+        <table>
+          <caption class="sr">Planner results on five reference prompts</caption>
+          <thead><tr><th scope="col">Planner on 5 reference prompts</th><th scope="col">Valid plan</th><th scope="col" class="num">Tasks</th><th scope="col" class="num">Contracts</th><th scope="col" class="num">Est. max speedup</th><th scope="col" class="num">Time</th></tr></thead>
+          <tbody>
+            <tr><td>Task manager (FastAPI, Typer CLI, page)</td><td>First try</td><td class="num">5</td><td class="num">1</td><td class="num">1.33×</td><td class="num">38 s</td></tr>
+            <tr><td>Blog generator (Python)</td><td>First try</td><td class="num">4</td><td class="num">0</td><td class="num">1.08×</td><td class="num">60 s</td></tr>
+            <tr><td>Chat app (TypeScript, pnpm workspace)</td><td>First try</td><td class="num">4</td><td class="num">1</td><td class="num">1.5×</td><td class="num">47 s</td></tr>
+            <tr><td>Log query CLI (Rust)</td><td>First try</td><td class="num">5</td><td class="num">3</td><td class="num">1.4×</td><td class="num">34 s</td></tr>
+            <tr><td>URL shortener (Go)</td><td>First try</td><td class="num">4</td><td class="num">2</td><td class="num">1.4×</td><td class="num">48 s</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="caption">Speedup is bounded by the plan's dependency chain, not the number of workers, so Barnraise shows you the critical path before you run anything.</p>
+    </div>
+  </section>
+
+  <section id="commands">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>Every command</h2>
+        <p>Seven skills, all under <code>/barnraise:</code>. Status is read-only and safe to run from another session.</p>
+      </div>
+      <div class="table-scroll">
+        <table class="cmds">
+          <thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td><code>/barnraise:init</code></td><td>Set up the repo: integration branch, project checks, agent limit, budget, worker model</td></tr>
+            <tr><td><code>/barnraise:plan &lt;prompt&gt;</code></td><td>Make a plan. With <code>--sync</code>, re-validate your edits to <code>plan.yaml</code></td></tr>
+            <tr><td><code>/barnraise:run</code></td><td>Approve the plan and run it to completion. Also resumes after a crash</td></tr>
+            <tr><td><code>/barnraise:status</code></td><td>Progress, contracts, messages, spend and failures</td></tr>
+            <tr><td><code>/barnraise:pause</code></td><td>Running workers finish their tasks and no new ones start</td></tr>
+            <tr><td><code>/barnraise:cancel</code></td><td>Stop everything. Branches and worktrees are kept for the next run</td></tr>
+            <tr><td><code>/barnraise:replan &lt;change&gt;</code></td><td>Re-plan the tasks that haven't started. Finished and running tasks stay as they are</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>Know the limits</h2>
+        <p>What Barnraise doesn't do yet, straight from the user guide.</p>
+      </div>
+      <ul class="limits">
+        <li><b>Bash isn't sandboxed</b><span>Hooks confine a worker's file edits, but its shell commands can reach anything your user account can. Run it where you'd let Claude Code work directly.</span></li>
+        <li><b>Speedup depends on the plan's shape</b><span>Long chains of dependent tasks limit what parallel workers can do.</span></li>
+        <li><b>One run per repository at a time</b><span>Recovery assumes no other session is driving the same repo.</span></li>
+        <li><b>Claude only</b><span>Barnraise drives Claude Code's own subagents, using your plan's limits. On a subscription, the spend figure is an estimate rather than a bill.</span></li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<footer class="closing">
+  <div class="wrap">
+    <h2>Try it on your next project.</h2>
+    <p class="req">Install it, run <code class="on-dark">/barnraise:init</code> in the root of a repo with at least one commit, and describe what you want built.</p>
+    <div class="shell">
+      <pre><span class="p">$ </span>claude plugin marketplace add saikirankalidindi/barnraise
+<span class="p">$ </span>claude plugin install barnraise@barnraise</pre>
+      <button class="copy" type="button" data-copy="claude plugin marketplace add saikirankalidindi/barnraise&#10;claude plugin install barnraise@barnraise" aria-label="Copy install commands">Copy</button>
+    </div>
+    <nav class="docs" aria-label="Documentation">
+      <a href="https://github.com/saikirankalidindi/barnraise/blob/main/docs/USER_GUIDE.md"><b>User guide</b><span>Install, every command, the plan format, recovery</span></a>
+      <a href="https://github.com/saikirankalidindi/barnraise/blob/main/docs/PRD-v0.1.md"><b>Design</b><span>The PRD and why each decision was made</span></a>
+      <a href="https://github.com/saikirankalidindi/barnraise/blob/main/docs/evaluation.md"><b>Evaluation</b><span>Every run, including the ones that lost</span></a>
+      <a href="https://github.com/saikirankalidindi/barnraise/blob/main/CHANGELOG.md"><b>Changelog</b><span>What changed in each release</span></a>
+    </nav>
+    <div class="foot">
+      <span>Built by Saikiran Kalidindi. MIT licensed.</span>
+      <a href="https://github.com/saikirankalidindi/barnraise">github.com/saikirankalidindi/barnraise</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+document.documentElement.classList.add("js");
+document.querySelectorAll(".copy").forEach(function (btn) {
+  btn.addEventListener("click", function () {
+    var text = btn.getAttribute("data-copy");
+    var done = function () { btn.textContent = "Copied"; setTimeout(function () { btn.textContent = "Copy"; }, 1600); };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(done, function () { btn.textContent = "Select and copy"; });
+    } else { btn.textContent = "Select and copy"; }
+  });
+});
+var chart = document.getElementById("chart");
+document.getElementById("replay").addEventListener("click", function () {
+  chart.classList.remove("playing");
+  void chart.offsetWidth;
+  chart.classList.add("playing");
+});
+</script>
+</body>
+</html>
